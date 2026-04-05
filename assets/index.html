@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Динозаврик</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #f7f7f7;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+            touch-action: manipulation;
+        }
+        #gameContainer {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            background: #fff;
+            border-bottom: 2px solid #535353;
+        }
+        #score {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            font-size: 20px;
+            color: #535353;
+        }
+        #startMessage {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 18px;
+            color: #535353;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="score">0</div>
+        <div id="startMessage">Нажмите для старта</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const startMessage = document.getElementById('startMessage');
+
+        canvas.width = 800;
+        canvas.height = 300;
+
+        let gameStarted = false;
+        let gameOver = false;
+        let score = 0;
+        let highScore = localStorage.getItem('dinoHighScore') || 0;
+        let gameSpeed = 5;
+        let frame = 0;
+
+        const dino = {
+            x: 50,
+            y: 250,
+            width: 40,
+            height: 50,
+            velocityY: 0,
+            gravity: 0.8,
+            jumpPower: -15,
+            isJumping: false,
+            groundY: 250
+        };
+
+        let obstacles = [];
+        let clouds = [];
+
+        function drawDino() {
+            ctx.fillStyle = '#535353';
+            // Тело
+            ctx.fillRect(dino.x, dino.y, dino.width, dino.height);
+            // Голова
+            ctx.fillRect(dino.x + 25, dino.y - 15, 20, 20);
+            // Глаз
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(dino.x + 35, dino.y - 10, 5, 5);
+            // Ноги (анимация)
+            ctx.fillStyle = '#535353';
+            if (frame % 20 < 10 && !dino.isJumping) {
+                ctx.fillRect(dino.x + 5, dino.y + dino.height, 10, 10);
+                ctx.fillRect(dino.x + 25, dino.y + dino.height, 10, 5);
+            } else {
+                ctx.fillRect(dino.x + 5, dino.y + dino.height, 10, 5);
+                ctx.fillRect(dino.x + 25, dino.y + dino.height, 10, 10);
+            }
+            // Хвост
+            ctx.fillRect(dino.x - 10, dino.y + 10, 10, 10);
+            ctx.fillRect(dino.x - 15, dino.y + 5, 10, 10);
+        }
+
+        function drawObstacle(obs) {
+            ctx.fillStyle = '#535353';
+            if (obs.type === 'cactus') {
+                // Кактус
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                ctx.fillRect(obs.x - 10, obs.y + 10, 10, 20);
+                ctx.fillRect(obs.x + obs.width, obs.y + 15, 10, 15);
+            } else if (obs.type === 'bird') {
+                // Птица
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                if (frame % 30 < 15) {
+                    ctx.fillRect(obs.x + 10, obs.y - 15, 20, 10);
+                } else {
+                    ctx.fillRect(obs.x + 10, obs.y + obs.height, 20, 10);
+                }
+            }
+        }
+
+        function drawCloud(cloud) {
+            ctx.fillStyle = '#e0e0e0';
+            ctx.beginPath();
+            ctx.arc(cloud.x, cloud.y, 20, 0, Math.PI * 2);
+            ctx.arc(cloud.x + 25, cloud.y - 10, 25, 0, Math.PI * 2);
+            ctx.arc(cloud.x + 50, cloud.y, 20, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function updateDino() {
+            if (dino.isJumping) {
+                dino.velocityY += dino.gravity;
+                dino.y += dino.velocityY;
+
+                if (dino.y >= dino.groundY) {
+                    dino.y = dino.groundY;
+                    dino.isJumping = false;
+                    dino.velocityY = 0;
+                }
+            }
+        }
+
+        function updateObstacles() {
+            if (frame % Math.floor(100 - gameSpeed * 3) === 0) {
+                const type = Math.random() > 0.7 && score > 200 ? 'bird' : 'cactus';
+                if (type === 'cactus') {
+                    obstacles.push({
+                        x: canvas.width,
+                        y: 250 - Math.random() * 20,
+                        width: 20 + Math.random() * 15,
+                        height: 30 + Math.random() * 20,
+                        type: 'cactus'
+                    });
+                } else {
+                    const birdY = [220, 180, 140][Math.floor(Math.random() * 3)];
+                    obstacles.push({
+                        x: canvas.width,
+                        y: birdY,
+                        width: 40,
+                        height: 20,
+                        type: 'bird'
+                    });
+                }
+            }
+
+            obstacles.forEach((obs, index) => {
+                obs.x -= gameSpeed;
+                if (obs.x + obs.width < 0) {
+                    obstacles.splice(index, 1);
+                }
+            });
+        }
+
+        function updateClouds() {
+            if (frame % 150 === 0) {
+                clouds.push({
+                    x: canvas.width,
+                    y: 30 + Math.random() * 80
+                });
+            }
+
+            clouds.forEach((cloud, index) => {
+                cloud.x -= 1;
+                if (cloud.x + 60 < 0) {
+                    clouds.splice(index, 1);
+                }
+            });
+        }
+
+        function checkCollision() {
+            for (let obs of obstacles) {
+                const padding = 5;
+                if (
+                    dino.x < obs.x + obs.width - padding &&
+                    dino.x + dino.width > obs.x + padding &&
+                    dino.y < obs.y + obs.height - padding &&
+                    dino.y + dino.height > obs.y + padding
+                ) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function jump() {
+            if (!gameStarted) {
+                gameStarted = true;
+                startMessage.style.display = 'none';
+                gameLoop();
+                return;
+            }
+            if (gameOver) {
+                resetGame();
+                return;
+            }
+            if (!dino.isJumping) {
+                dino.isJumping = true;
+                dino.velocityY = dino.jumpPower;
+            }
+        }
+
+        function resetGame() {
+            gameOver = false;
+            score = 0;
+            gameSpeed = 5;
+            obstacles = [];
+            dino.y = dino.groundY;
+            dino.isJumping = false;
+            dino.velocityY = 0;
+            startMessage.style.display = 'none';
+            gameLoop();
+        }
+
+        function gameLoop() {
+            if (gameOver) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Облака
+            updateClouds();
+            clouds.forEach(drawCloud);
+
+            // Земля
+            ctx.fillStyle = '#535353';
+            ctx.fillRect(0, 298, canvas.width, 2);
+
+            // Динозавр
+            updateDino();
+            drawDino();
+
+            // Препятствия
+            updateObstacles();
+            obstacles.forEach(drawObstacle);
+
+            // Счёт
+            score++;
+            scoreElement.textContent = Math.floor(score / 5);
+
+            // Увеличение скорости
+            if (score % 500 === 0) {
+                gameSpeed += 0.5;
+            }
+
+            // Проверка столкновения
+            if (checkCollision()) {
+                gameOver = true;
+                const finalScore = Math.floor(score / 5);
+                if (finalScore > highScore) {
+                    highScore = finalScore;
+                    localStorage.setItem('dinoHighScore', highScore);
+                }
+                startMessage.innerHTML = `Игра окончена!<br>Счёт: ${finalScore}<br>Рекорд: ${highScore}<br><br>Нажмите для рестарта`;
+                startMessage.style.display = 'block';
+                return;
+            }
+
+            frame++;
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Управление
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                e.preventDefault();
+                jump();
+            }
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            jump();
+        });
+
+        canvas.addEventListener('click', jump);
+
+        // Начальная отрисовка
+        drawDino();
+    </script>
+</body>
+</html>
